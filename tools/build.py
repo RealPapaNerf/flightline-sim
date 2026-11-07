@@ -16,7 +16,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 SRC = ROOT / "src"
 
 shell = (SRC / "shell.html").read_text()
-js = "\n".join((SRC / f).read_text() for f in ("physics.js", "aircraft.js", "tutorial.js", "prompts.js", "nav.js", "render.js", "terrain.js", "maps.js", "ghost.js", "net.js", "app.js"))
+js = "\n".join((SRC / f).read_text() for f in ("physics.js", "aircraft.js", "payload.js", "range.js", "tutorial.js", "prompts.js", "nav.js", "render.js", "terrain.js", "maps.js", "ghost.js", "net.js", "app.js"))
 version = __import__("hashlib").sha1(js.encode()).hexdigest()[:8]
 
 split = shell.index('<div id="stage">')

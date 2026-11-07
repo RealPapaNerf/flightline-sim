@@ -1877,6 +1877,22 @@ const FL = (function () {
     }
     const Vn = Math.hypot(vb[0], vb[1], vb[2]), kd = 0.5 * rho * Vn, Cd = ac.body.CdA;
     F[0] -= kd * Cd[0] * vb[0]; F[1] -= kd * Cd[1] * vb[1]; F[2] -= kd * Cd[2] * vb[2];
+    /* Drag points: something bolted on away from the CG — a store slung
+       under the frame — drags where it hangs, so it makes a moment as well
+       as a force. The air speed used is the local one, aircraft velocity
+       plus rotation at that point, which is what damps the rotation and
+       what pitches a loaded quad nose-down as speed builds. A clean
+       aircraft has no drag points and this loop does not run. */
+    if (ac.dragPts) for (const d of ac.dragPts) {
+      const r = d.r;
+      const u = [vb[0] + (w[1] * r[2] - w[2] * r[1]), vb[1] + (w[2] * r[0] - w[0] * r[2]), vb[2] + (w[0] * r[1] - w[1] * r[0])];
+      const qd = 0.5 * rho * Math.hypot(u[0], u[1], u[2]) * d.CdA;
+      const Fd = [-qd * u[0], -qd * u[1], -qd * u[2]];
+      F[0] += Fd[0]; F[1] += Fd[1]; F[2] += Fd[2];
+      Mo[0] += r[1] * Fd[2] - r[2] * Fd[1];
+      Mo[1] += r[2] * Fd[0] - r[0] * Fd[2];
+      Mo[2] += r[0] * Fd[1] - r[1] * Fd[0];
+    }
 
     const Fcb = finish(s, ac, F, Mo, R, env, dt);
     s.n = (s.mot[0] + s.mot[1] + s.mot[2] + s.mot[3]) / 4;

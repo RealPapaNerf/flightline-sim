@@ -272,8 +272,8 @@ input[type="range"] { width: 100%; accent-color: var(--accent); margin: 0; heigh
   .last-row input, .last-row select { grid-column: 1 / -1; }
 }
 
-/* ---------- the training panel over the view ---------- */
-#tut {
+/* ---------- the training and target-range panels over the view ---------- */
+#tut, #rng {
   position: absolute; top: calc(env(safe-area-inset-top, 0px) + 62px); right: max(10px, env(safe-area-inset-right, 0px));
   width: 268px; max-width: calc(100vw - 20px); z-index: 4; display: grid; gap: 7px; padding: 9px 11px 10px;
   background: var(--glass); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
@@ -282,7 +282,7 @@ input[type="range"] { width: 100%; accent-color: var(--accent); margin: 0; heigh
 .tut-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .tut-head b { font: 600 12px/1.25 var(--f-display); letter-spacing: 0.08em; color: var(--accent); }
 .tut-head span { font: 10px/1.2 var(--f-mono); color: var(--muted); text-align: right; white-space: nowrap; }
-#tut .help { font-size: 11.5px; color: var(--muted); line-height: 1.45; }
+#tut .help, #rng .help { font-size: 11.5px; color: var(--muted); line-height: 1.45; }
 .tut-now { font-size: 13px; line-height: 1.4; }
 .tut-now em { font-style: normal; color: var(--accent); font-family: var(--f-mono); font-size: 12px; }
 .tut-steps { display: grid; gap: 2px; max-height: 34vh; overflow-y: auto; }
@@ -301,7 +301,15 @@ input[type="range"] { width: 100%; accent-color: var(--accent); margin: 0; heigh
 .lap b.medal { font: 700 13px/1 var(--f-display); width: 20px; height: 20px; display: grid; place-items: center; border-radius: 50%; color: var(--ink); }
 .lap b.medal.gold { background: #f5c242; } .lap b.medal.silver { background: #c6d0d6; } .lap b.medal.bronze { background: #cd8a4e; }
 @media (max-height: 560px) { .tut-steps { max-height: 22vh; } }
-@media (max-width: 560px) { #tut { width: 232px; } }
+@media (max-width: 560px) { #tut, #rng { width: 232px; } }
+/* the range counter: the two numbers that answer "how many reps did I get" */
+.rng-count { display: flex; align-items: baseline; gap: 10px; }
+.rng-count b { font: 700 26px/1 var(--f-display); color: var(--accent); }
+.rng-count span { font: 10px/1.3 var(--f-mono); color: var(--muted); }
+.rng-bars { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; font-size: 11.5px; }
+.rng-bars span:nth-child(even) { font-family: var(--f-mono); color: var(--sky); text-align: right; }
+.rng-streak { color: var(--good); font-family: var(--f-mono); font-size: 11px; }
+.rng-dry { color: var(--warn, #e0a33a); font-family: var(--f-mono); font-size: 11px; }
 
 /* ---------- a prompt the browser would not copy ---------- */
 #promptBox { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 11; width: min(640px, calc(100% - 32px)); display: grid; gap: 10px; padding: 16px; background: var(--panel); border: 1px solid var(--line-2); border-radius: 10px; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5); }
@@ -356,6 +364,12 @@ input[type="range"] { width: 100%; accent-color: var(--accent); margin: 0; heigh
     <div class="tut-head"><b id="tutName">Lesson</b><span id="tutMeta"></span></div>
     <div id="tutBody"></div>
     <div id="tutActs" class="tut-acts"></div>
+  </section>
+
+  <section id="rng" aria-label="Target range" hidden>
+    <div class="tut-head"><b id="rngName">Range</b><span id="rngMeta"></span></div>
+    <div id="rngBody"></div>
+    <div id="rngActs" class="tut-acts"></div>
   </section>
 
   <section id="promptBox" role="dialog" aria-labelledby="promptTitle" hidden>

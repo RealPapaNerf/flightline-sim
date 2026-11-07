@@ -278,6 +278,111 @@ plans the approach on it; the autogyro ladder gets a pilot of its own, because a
 gyro steers like a plane and is held up like a rotorcraft and waits for its
 prerotator like neither.
 
+## The target range (Settings → Target range)
+
+Practice at hitting things, built around one complaint: every FPV combat sim
+makes you fly a long way for very few attempts. So everything here is inside
+250 m of the perch, there is always a target in frame, and **you rearm in the
+air on a timer instead of flying home**. A two-minute run on the first tier is
+twenty-odd releases. Flying out to one target and back would be three.
+
+Two ways to hit something, one counter behind both:
+
+- **Release a store** — you carry stores under the quad and drop them with
+  `N` (or a radio button mapped to *Target range: release a store*). The store
+  falls on its own mass and drag, through the wind, and is scored on how far
+  from the middle it lands. The skill is the release point.
+- **Fly it in** — the aircraft is the munition. It scores where it arrived and
+  respawns at the perch about a second later, so the next run starts at once.
+
+Five kinds of target, which are the four ways it gets harder made concrete:
+
+| | |
+|---|---|
+| **pad** | a circle on the ground. Shrinks tier by tier |
+| **hatch** | a small circle up on a roof — you cannot see it until you are nearly over it |
+| **window** | a rectangle in a wall. You have to arrive square, through the frame, so the *approach* is the problem |
+| **trench** | a circle at the bottom of a slot. A flat pass that lands dead centre is still a miss: the counter says *too flat — 38° into a 50° slot* |
+| **vehicle** | a truck driving a loop road. You have to lead it, with a quad that does not stop quickly |
+
+**The ladder is six tiers**, each turning one new screw — smaller targets, a
+heavier store, more wind, more kinds — and it never takes a target away.
+Difficulty is small and heavy, not sparse: the hard kinds are worth two and a
+half to three times a pad instead, so working them is a choice you make against
+the clock.
+
+1. **Find the release point** — big pads, a 250 g marker, impact reticle on
+2. **Carry something** — 60% size, the store your frame actually carries
+3. **No reticle** — 50%, roof hatches, a light wind. From here the release
+   point is in your head
+4. **Leading a vehicle** — two trucks on the loop
+5. **Geometry** — windows and trenches, where the approach is dictated
+6. **Everything, loaded, in the wind** — 40%, the heaviest store the frame
+   will lift, 8 m/s
+
+Hitting **60% of at least 10 attempts** opens the next tier, and it latches —
+a later bad run cannot close it. A run is scored out of the tier's par with
+gold, silver and bronze at 80%, 55% and 30%, and the card at the end reports
+the number this whole thing exists for: **attempts, and attempts a minute**.
+
+**The impact reticle** is a ring on the ground where a store released now would
+land — `PAY.predict()` run forward through the same ballistics the store will
+actually fly, wind included. Tiers 1 and 2 give it to you and tier 3 takes it
+away, which is the point of them. Settings → Target range can force it on or
+off.
+
+`node test/range_test.js` flies every tier with an autopilot that carries the
+tier's store, dives, releases on the predicted impact point and scores what it
+hit — which is how a tier nobody could hit, or a layout too sparse to get
+repetitions on, gets caught. On the 7-inch quad it gets 22, 20, 17, 14, 7 and
+5 attempts a minute down the six tiers. `node test/range_browser_test.js` flies
+a run in a real browser.
+
+[`docs/range-format.md`](docs/range-format.md) is the file format — a range is
+JSON, read the same way an aircraft or a tutorial is, and the built-in range is
+written in it.
+
+## Payloads: carrying something (Settings → Target range → Payload)
+
+Hang a store under a multirotor and it is **not the clean aircraft with a
+penalty bolted on, it is a different aircraft** — and that is literally how it
+works: `src/payload.js` builds one, with its own mass, inertia, centre of
+gravity, contact points and drag, and the sim flies that. The mixer, the
+battery, the ground contact, the renderer and the OSD's thrust-to-weight all
+read the fields they always read; they just read the loaded values, because
+that is what the aircraft now is.
+
+Pick a store and a weight, and where it hangs. What comes out of the physics:
+
+- **It sits high in the throttle.** 600 g under the 7-inch takes hover from
+  32% to 42%; 3 kg under the 13-inch takes it from 38% to 56%.
+- **The dive pullout costs height.** Arresting a 25 m/s descent on the 7-inch
+  goes from 119 m to 167 m with 600 g on.
+- **It will not stop.** More mass behind the same drag and the same thrust.
+- **It tucks.** The store's drag acts below the CG, so the nose goes down as
+  speed builds and the mixer holds a standing offset against it.
+- **It leaps when the store goes.** The mass drops in one frame and the thrust
+  does not. A clean split keeps its angular velocity and changes its CM
+  velocity — no impulse, no fudge — so at the throttle that was holding a
+  loaded hover you are climbing at 3.6 m/s a second later, and you have to
+  catch it.
+
+And the one that matters most, because it is the trap: **how it answers the
+sticks barely changes at all.** The rate controller commands an angular
+*acceleration* and turns it into a moment by multiplying by the aircraft's own
+inertia, so a heavier quad with more inertia has a proportionally bigger moment
+demanded of it and rolls at the same rate for the same stick. A full stick
+reaches the same peak rate loaded as clean, within a few per cent. A loaded
+quad therefore feels *normal* in the air and then will not stop and will not
+pull out. Flying it is a throttle and energy problem, not a stick problem, and
+nothing in the model is tuned to make it feel otherwise.
+
+The panel shows the clean and loaded bench numbers side by side, because the
+difference is the whole lesson. `node test/payload_test.js` checks the derived
+aircraft against closed-form mass properties, checks the release conserves
+momentum and leaves the angular velocity alone, and checks the ballistics
+against a drag-free parabola in the limit.
+
 ## Flight modes
 
 - **Manual / Acro:** sticks move surfaces (planes) or command rotation rates (multirotors).
@@ -389,6 +494,7 @@ mode, a HOTAS, or a gamepad.
 | `C` | Flaps: up / takeoff / landing |
 | `U` | Landing gear up / down (retracts) |
 | `T` | Tail-sitter: hover ↔ forward flight |
+| `N` | Target range: release a store |
 | `L` | Throw the Goblin |
 | `P` or `Space` | Pause |
 | `F` | Full screen |
@@ -408,6 +514,8 @@ once the motor is wound up.
 - **Split:** LOS on top, FPV below in portrait (side by side when wide).
 
 The field has:
+- a **target range** north of the flight line — pads, roof hatches, windows, trenches and
+  two trucks on a loop road, all inside 250 m (see **The target range** above)
 - an eight-gate FPV course with a lap timer and ghost laps
 - pylons and plane gates
 - slalom poles and a tree line
@@ -527,6 +635,8 @@ Planned features, with their order and dependencies, live in [`ideas/`](ideas/RE
 ```
 src/physics.js   flight models: strip-theory wings, quads, heli, weather, icing, batteries (no DOM)
 src/aircraft.js  aircraft file format: validator, build sheet → definition, bench numbers (no DOM)
+src/payload.js   carrying a store: the loaded aircraft, the release, the ballistics (no DOM)
+src/range.js     the target range: targets, the hit, the counter and the ladder (no DOM)
 src/tutorial.js  training: the lesson engine, the scoring and the built-in courses (no DOM)
 src/prompts.js   the two chat prompts the sim hands you, for an aircraft and for a course
 src/nav.js       sensors, link budget, autopilot (no DOM)
@@ -540,7 +650,7 @@ src/shell.html   page markup and styles
 src/sw.js        offline cache for the installed app
 tools/build.py   assembles index.html (and dist/artifact.html) from src/
 tools/relay.js   a dependency-free WebSocket relay for live racing: node tools/relay.js
-docs/            the aircraft, tutorial and map formats, and the two prompts that write one
+docs/            the aircraft, tutorial, range and map formats, and the two prompts that write one
 aircraft/        aircraft files anyone can load, with an index.json
 test/*.js        bench tests: fm_test (planes), perf (trim table), quad_test <id>, heli_test,
                  vtol_test, modes_test, weather_test, nav_test, ghost_test, net_test, aircraft_test;
@@ -550,6 +660,12 @@ test/*.js        bench tests: fm_test (planes), perf (trim table), quad_test <id
                  race_test drives two pages through a relay in headless Chromium (needs playwright);
                  browser_test flies the built page in headless Chromium with a fake radio on the
                  Gamepad API (needs only a chromium binary, and skips without one);
+                 payload_test checks the loaded aircraft against closed-form mass properties,
+                 the release against conservation and the ballistics against a drag-free
+                 parabola; range_test reads the range format and then flies all six tiers of
+                 the ladder with a bombing autopilot, in both modes, and checks the attempt
+                 rate the whole range exists to produce; range_browser_test flies a run in
+                 headless Chromium — the panel, the release key, the counter and the meshes;
                  terrain_test covers the height query, terrain rays, chunk LOD and contact on
                  slopes; fixture_map writes a synthetic map and screenshot renders it in
                  headless Chromium (needs playwright)

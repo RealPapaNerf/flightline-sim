@@ -63,6 +63,12 @@
     // model the radio link at all. Off = full LQ and a clean picture at any range,
     // which is how you go and look at a mountain ten kilometres away.
     linkLoss: true,
+    // payload per aircraft: { store, mass (g), n, x (mm fwd), z (mm below the belly) }
+    pay: {},
+    /* the target range: which range, how far up the ladder, drop or impact,
+       how long a run is, whether the impact reticle is drawn ('auto' lets
+       the tier decide), and the best run on every tier and mode */
+    rng: { range: 'close', tier: 0, mode: 'drop', runFor: 120, reticle: 'auto', best: {} },
   };
   const load = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
   const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage blocked */ } };
@@ -154,6 +160,10 @@
     if (Object.keys(userFiles).length && load(AKEY) === null) toast('This browser would not save the aircraft — export it to a file to keep it');
   }
   if (!ACS[S.aircraft]) S.aircraft = 'goblin';
+  /* AC is the aircraft being FLOWN, which is not always the aircraft in
+     ACS: hang a store under a quad and src/payload.js builds a different
+     aircraft, and that is the one everything downstream should see. It is
+     set through applyPayload(), below. */
   let AC = ACS[S.aircraft];
   const MODES = ['manual', 'horizon', 'trainer', 'stab'];
   const AP_NAME = { althold: 'Alt hold', loiter: 'Loiter', rtl: 'RTL' }, AP_OSD = { althold: 'ALTH', loiter: 'LOIT', rtl: 'RTL' };
@@ -1699,6 +1709,7 @@
     ['flaps-cycle', 'Flaps: up / takeoff / landing'], ['flaps-down', 'Flaps: one step down'], ['flaps-up', 'Flaps: one step up'],
     ['gear-toggle', 'Landing gear: up / down'],
     ['transition', 'Tail-sitter: hover / forward flight'],
+    ['store-release', 'Target range: release a store'],
   ];
   /* Actions for an axis bound as a slider rather than a switch: things the sim
      holds as a number between 0 and 1 anyway, which is how they are flown on a
@@ -1994,6 +2005,7 @@
       case 'flaps-up': setFlaps(flapSet - 0.5); break;
       case 'gear-toggle': toggleGear(); break;
       case 'transition': toggleTransition(); break;
+      case 'store-release': releaseStore(); break;
     }
     syncSheet();
   }
@@ -2089,6 +2101,7 @@
         else if (c === 'KeyC') fire('flaps-cycle');
         else if (c === 'KeyB') standHere();
         else if (c === 'KeyU') fire('gear-toggle');
+        else if (c === 'KeyN') releaseStore();
         else if (c === 'KeyT') fire('transition');
         else if (c === 'Digit1') setView('los'); else if (c === 'Digit2') setView('fpv'); else if (c === 'Digit3') setView('split');
       }
@@ -2716,6 +2729,10 @@
   function setCurve(c) { c = c === '3d' ? '3d' : 'normal'; if (c !== S.curve && COLL(AC)) flash(c === '3d' ? '3D CURVE' : 'NORMAL CURVE'); S.curve = c; saveS(); syncSheet(); }
   function setAircraft(id) {
     S.aircraft = id; AC = ACS[id];
+    // a different aircraft carries a different store, and a run on the
+    // range belongs to the aircraft it was started on
+    if (rangeOn()) rangeStop();
+    applyPayload(false);
     // a different aircraft may want a different kind of start
     if (mapInfo) S.mapStart = pickMapStart(mapInfo);
     saveS(); doReset(); ghostLoad(); refreshBar(); buildSheet();
@@ -2985,6 +3002,8 @@
     const imp = S.units === 'imp';
     return [
       { tab: 'training', title: 'Training', items: [{ type: 'training' }] },
+      { tab: 'range', title: 'Target range', items: [{ type: 'targetrange' }] },
+      { tab: 'range', title: 'Payload', items: [{ type: 'payload' }] },
       { tab: 'aircraft', title: 'Aircraft', items: [
         seg('aircraft', 'Model', Object.values(ACS).map((a) => [a.id, a.name]), AC.blurb, () => S.aircraft, (v) => setAircraft(v)),
         seg('start', 'Reset puts you', AC.starts.map((s) => [s, START_LABEL[s]]), AC.kind === 'wing' ? 'Hand launch: arm with throttle down, then push throttle above 70% and the model is thrown once the motor is wound up (or press L to throw at any throttle). Real technique applies: full power, and maybe a touch of up elevator.' : '', () => startOf(AC.id), (v) => { S.start[AC.id] = v; doReset(); refreshBar(); }),
@@ -3161,7 +3180,7 @@
     Object.assign(S, p[3]); S.wxPreset = id; saveS(); updateAtmos(); doReset(); buildSheet();
     toast(`${p[1]}: ${p[2]}`);
   }
-  const TABS = [['aircraft', 'Aircraft'], ['training', 'Training'], ['builder', 'Builder'], ['controller', 'Controller'], ['map', 'Map'], ['racing', 'Racing'], ['weather', 'Weather'], ['link', 'Link & sensors'], ['display', 'Display'], ['graphics', 'Graphics & sound'], ['model', 'Flight model']];
+  const TABS = [['aircraft', 'Aircraft'], ['training', 'Training'], ['range', 'Target range'], ['builder', 'Builder'], ['controller', 'Controller'], ['map', 'Map'], ['racing', 'Racing'], ['weather', 'Weather'], ['link', 'Link & sensors'], ['display', 'Display'], ['graphics', 'Graphics & sound'], ['model', 'Flight model']];
   function setTab(t) { if (S.sheetTab !== t) { S.sheetTab = t; saveS(); $('#sheet').scrollTop = 0; } buildSheet(); }
   function buildSheet() {
     const body = $('#shBody');
@@ -3211,6 +3230,14 @@
           box.querySelectorAll('button').forEach((b0) => b0.addEventListener('click', () => applyPreset(b0.dataset.id)));
         } else if (it.type === 'da') {
           box.id = 'daBox'; box.innerHTML = daHtml();
+        } else if (it.type === 'targetrange') {
+          // not 'range': that is already the slider type, and a panel called
+          // 'range' was quietly handed to the slider renderer
+          box.id = 'rangeBox'; box.innerHTML = rangeHtml();
+          wireRangeBox(box);
+        } else if (it.type === 'payload') {
+          box.id = 'payBox'; box.innerHTML = payHtml();
+          wirePayBox(box);
         } else if (it.type === 'maps') {
           box.id = 'mapBox';
           buildMapPanel(box);
@@ -3959,6 +3986,45 @@ Tail sees prop wash and wing downwash ε = 2·CL/(π·AR)</span>
       }
       gl.depthMask(true); gl.disable(gl.BLEND);
     }
+    /* The target range. The scenery is solid-looking but is not in the
+       obstacle list — a range you crash into on the way to the target is a
+       range you fly one lap of, and reps are the point. The markers are
+       drawn unlit and translucent like the lesson markers, and the one you
+       last hit goes green. The trucks are the same mesh twice, wherever the
+       range clock says they are. */
+    if (rgs.run && rgs.scene) {
+      const o = tutOrigin(), run = rgs.run;
+      GLR.draw(R, rgs.scene.mesh, M4.trans(0, 0, 0), {});
+      gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
+      for (const mk of rgs.marks) {
+        const tg = run.range.targets.find((x) => x.id === mk.id);
+        if (!tg) continue;
+        const pos = RNG.posOf(run.range, tg, run.clock);
+        const done = run.engaged[tg.id];
+        const tint = done ? TUT_COL.done : (RCOL[mk.kind] || [1, 1, 1]);
+        const mat = tg.kind === 'vehicle'
+          ? M4.mul(R2W(o, pos.n, pos.e, 0.06), M4.rotY(-pos.hdg * D2R))
+          : R2W(o, pos.n, pos.e, tg.kind === 'trench' ? -tg.depth + 0.1 : (tg.up || 0) + (tg.kind === 'hatch' ? 0.08 : 0.04));
+        GLR.draw(R, mk.mesh, mat, { unlit: true, tint, alpha: done ? 0.4 : 0.9, noFog: true });
+        if (tg.kind === 'vehicle' && rgs.truck) GLR.draw(R, rgs.truck, M4.mul(R2W(o, pos.n, pos.e, 0), M4.rotY(-pos.hdg * D2R)), {});
+      }
+      /* The impact reticle: a ring on the ground where a store released now
+         would land. This is the aid the ladder takes away at tier 3 — it is
+         the whole content of tiers 1 and 2, and nothing about it is magic,
+         it is PAY.predict() run forward through the same ballistics the
+         store will actually fly. */
+      if (rgs.aim && rgs.aimM) {
+        /* predict() works in the same world NED the state does, so this is
+           a world position already and must NOT go through R2W — which was
+           the first version of this line, and drew the reticle one datum
+           too far north and one too high. */
+        const a = rgs.aim;
+        GLR.draw(R, rgs.aimM, M4.mul(M4.trans(a.e, a.up + 0.05, -a.n), M4.rotY(course.clock * 1.4)), { unlit: true, tint: [1, 0.95, 0.5], noFog: true, alpha: 0.85 });
+      }
+      gl.depthMask(true); gl.disable(gl.BLEND);
+      // the stores in the air, as small dark slugs
+      if (rgs.storeM) for (const a of rgs.air) GLR.draw(R, rgs.storeM, M4.trans(a.st.p[1], -a.st.p[2], -a.st.p[0]), {});
+    }
     const model = MODELS[AC.id];
     const partM = [];
     const ii = iceInfo(), iceMix = ii.kc > 0 ? [0.86, 0.92, 0.98, clamp(ii.kc * 40, 0, 0.65)] : null;
@@ -4394,7 +4460,19 @@ Tail sees prop wash and wing downwash ε = 2·CL/(π·AR)</span>
         osdText(w ? `WATCHING ${(w.name || 'PILOT').toUpperCase()}` : 'SPECTATING · PICK A PILOT', cx, v.y + v.h - m - fs * 4.6 - lift, 'center', Math.max(11, fs * 0.8), '#9fe8ff');
       }
       if (avatars.length) drawTags(v, fs);
-      const tt = tutText();
+      /* The range counter, in every view. The two numbers a rep-counting
+         range exists to show — attempts and hits — go where the lesson's
+         instruction goes, because on the range they are the instruction. */
+      const rt = rangeText();
+      if (rt) {
+        const rfs = v.kind === 'fpv' ? fs : Math.max(11, fs * 0.82);
+        const clear = v.kind === 'fpv' ? fs * 2.8 : Math.max(11, fs * 0.8) * 4.6;
+        const y0 = v.y + v.h - m - clear - lift;
+        osdText(rt.head, cx, y0, 'center', rfs * 1.35, rgs.result ? '#6ad49a' : '#ffd36a');
+        osdText(rt.say, cx, y0 - rfs * 1.7, 'center', rfs * 0.85, 'rgba(255,255,255,0.88)');
+        if (rgs.flash.t > 0) osdText(rgs.flash.text, cx, y0 - rfs * 3.1, 'center', rfs, '#ff9d6a');
+      }
+      const tt = rt ? null : tutText();
       if (tt) {
         // above whatever that view already puts along the bottom: the FPV
         // battery/throttle row, or the line-of-sight info and weather lines
@@ -4405,7 +4483,7 @@ Tail sees prop wash and wing downwash ε = 2·CL/(π·AR)</span>
         osdText(tt.head + (tt.note ? '   ' + tt.note.toUpperCase() : ''), cx, y0 - tfs * 1.5, 'center', tfs * 0.85, 'rgba(255,255,255,0.88)');
         if (tut.flash.t > 0) osdText(tut.flash.text, cx, y0 - tfs * 3, 'center', tfs, '#ff9d6a');
       }
-      const ct = tutOn() ? '' : courseText();
+      const ct = tutOn() || rangeOn() ? '' : courseText();
       if (ct) {
         const cfs = v.kind === 'fpv' ? fs : Math.max(11, fs * 0.8);
         const cy2 = v.kind === 'fpv' ? v.y + v.h - m - fs * 1.6 - lift : v.y + v.h - m - fs * 3.2 - lift;
@@ -5361,6 +5439,529 @@ Tail sees prop wash and wing downwash ε = 2·CL/(π·AR)</span>
   }
 
   let last = performance.now(), fpsN = 0, fpsT = 0, fpsVal = 0, barT = 0;
+  /* ================================================================ payload
+     A loaded aircraft is a different aircraft, not the clean one with a
+     penalty: src/payload.js builds it, and AC is simply set to it. Every
+     consumer downstream — the mixer, the battery, the ground contact, the
+     renderer, the OSD's thrust-to-weight — reads the fields it always read
+     and gets the loaded values, because that is what the aircraft now is.
+
+     ACS[id] stays the clean aircraft. AC is the one being flown. */
+  const payOf = (id) => PAY.norm(S.pay[id], ACS[id]);
+  const payNow = () => payOf(S.aircraft);
+  const canCarry = (id) => ACS[id] && ACS[id].kind === 'quad';
+  function freeModel(m) {
+    if (!m) return;
+    for (const p of m.parts) GLR.freeMesh(R, p.mesh);
+    for (const pr of m.props) GLR.freeMesh(R, pr.blades);
+  }
+  /* Rebuild AC (and the model, because the store is drawn and the CG has
+     moved) from the current loadout. Called when the loadout changes and
+     when the aircraft changes — never per frame. */
+  function applyPayload(reset) {
+    const id = S.aircraft, base = ACS[id];
+    AC = canCarry(id) ? PAY.attach(base, payOf(id)) : base;
+    const old = MODELS[id];
+    MODELS[id] = modelFor(AC);
+    if (old !== MODELS[id]) freeModel(old);
+    if (reset) doReset();
+    refreshBar(); refreshRange();
+  }
+  function setPay(patch) {
+    const id = S.aircraft;
+    S.pay[id] = PAY.norm(Object.assign({}, payOf(id), patch), ACS[id]);
+    saveS();
+    applyPayload(false);
+    buildSheet();
+  }
+  const carrying = () => !!(AC.payload && rgs.stores > 0);
+
+  /* ================================================================ the range
+     The targets, the counter and the ladder are src/range.js. This is the
+     part that cannot be: the scenery, the release, the reticle, the OSD and
+     the panel. */
+  const RANGES = {};
+  for (const r of RNG.BUILTIN) RANGES[r.id] = r;
+  const rgs = {
+    run: null, range: null, scene: null, marks: [], truck: null,
+    air: [],           // stores in flight: { st, from }
+    stores: 0,         // what is on the rack right now
+    flash: { text: '', t: 0 }, last: null, aim: null, result: null,
+    armedUp: false,    // the release is live
+  };
+  const rangeOn = () => !!rgs.run;
+  const rangeOf = (id) => RANGES[id] || RNG.BUILTIN[0];
+  const rngBest = (rangeId, tierId, mode) => S.rng.best[RNG.bestKey(rangeId, tierId, mode)] || null;
+  const rangeFlash = (text) => { rgs.flash = { text, t: 2.2 }; };
+
+  /* Where the range is pinned: the same datum every course in this sim uses,
+     which is where the pilot stands. A range written for the home field
+     therefore lands correctly on a terrain map without being rewritten. */
+  function rangeSnap() {
+    const o = tutOrigin();
+    return { n: st.p[0] - o.n, e: st.p[1] - o.e, up: -st.p[2] - o.up, armed };
+  }
+  const R2W = (o, n, e, up) => M4.trans(o.e + e, o.up + up, -(o.n + n)); // range space -> render space
+
+  /* ---- the scenery ----
+     Built once per range (and again when a map moves the datum). The static
+     parts are one mesh; the targets are one mesh each so the live one can be
+     lit; the truck is one mesh drawn wherever the clock says it is. */
+  function rangeFreeGeo() {
+    if (rgs.scene) { GLR.freeMesh(R, rgs.scene.mesh); rgs.scene = null; }
+    for (const m of rgs.marks) GLR.freeMesh(R, m.mesh);
+    rgs.marks = [];
+    for (const k of ['truck', 'storeM', 'aimM']) if (rgs[k]) { GLR.freeMesh(R, rgs[k]); rgs[k] = null; }
+  }
+  const RCOL = {
+    pad: [0.92, 0.42, 0.18], hatch: [0.95, 0.72, 0.2], window: [0.4, 0.72, 0.95],
+    trench: [0.78, 0.5, 0.9], vehicle: [0.95, 0.35, 0.35],
+    wall: [0.62, 0.6, 0.56], roof: [0.3, 0.33, 0.36], dirt: [0.4, 0.34, 0.26],
+    road: [0.22, 0.22, 0.24], steel: [0.5, 0.54, 0.58],
+  };
+  function ringFlat(g, r, tube, n, col) {
+    for (let i = 0; i < n; i++) {
+      const a0 = (i / n) * Math.PI * 2, a1 = ((i + 1) / n) * Math.PI * 2;
+      const P = (a, rr) => [rr * Math.cos(a), 0, rr * Math.sin(a)];
+      g.quad(P(a0, r - tube), P(a1, r - tube), P(a1, r + tube), P(a0, r + tube), col);
+    }
+  }
+  /* One target's marker. Drawn in range space with the target at the origin,
+     so the same mesh works wherever the target is and a truck's can move. */
+  function targetMesh(t, rr) {
+    const g = new Geo(), col = RCOL[t.kind] || [1, 1, 1];
+    if (t.kind === 'pad' || t.kind === 'vehicle') {
+      ringFlat(g, rr, Math.max(0.12, rr * 0.035), 32, col);
+      ringFlat(g, rr * 0.6, Math.max(0.1, rr * 0.03), 24, col);
+      ringFlat(g, Math.max(0.3, rr * 0.25), Math.max(0.08, rr * 0.025), 16, col);
+      for (const a of [0, Math.PI / 2]) g.with(M4.rotY(a), () => g.box(-rr, 0, -0.06, rr, 0.03, 0.06, col));
+    } else if (t.kind === 'hatch') {
+      ringFlat(g, rr, Math.max(0.08, rr * 0.08), 24, col);
+      ringFlat(g, rr * 0.45, 0.07, 16, col);
+      // four corner posts so it reads from above, which is the only way you see it
+      for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]])
+        g.box(sx * rr - 0.05, 0, sz * rr - 0.05, sx * rr + 0.05, 0.5, sz * rr + 0.05, col);
+    } else if (t.kind === 'window') {
+      const [w, h] = RNG.apertureOf(t, rgs.run ? rgs.run.tier : 0);
+      g.with(M4.rotY(-t.yawDeg * D2R), () => {
+        const fr = 0.1;
+        for (const sx of [-1, 1]) g.box(sx * w / 2 - fr, -h / 2, -fr, sx * w / 2 + fr, h / 2, fr, col);
+        for (const sy of [-1, 1]) g.box(-w / 2 - fr, sy * h / 2 - fr, -fr, w / 2 + fr, sy * h / 2 + fr, fr, col);
+      });
+    } else if (t.kind === 'trench') {
+      ringFlat(g, rr, Math.max(0.1, rr * 0.08), 24, col);
+      ringFlat(g, rr * 0.5, 0.08, 16, col);
+    }
+    return GLR.mesh(R, g);
+  }
+  /* The things the targets are attached to: a shed, a container, two walls,
+     two pits and the loop road. Scenery, not markers — it is what makes a
+     window a window and a trench a trench to look at. */
+  function rangeSceneMesh(range, o) {
+    const g = new Geo();
+    const at = (n, e) => [o.e + e, 0, -(o.n + n)];
+    // the loop road the trucks drive
+    for (const path of range.paths) {
+      for (let i = 0; i < path.pts.length; i++) {
+        const a = path.pts[i], b = path.pts[(i + 1) % path.pts.length];
+        const A = at(a[0], a[1]), B = at(b[0], b[1]);
+        const dx = B[0] - A[0], dz = B[2] - A[2], l = Math.hypot(dx, dz) || 1;
+        const nx = (-dz / l) * 3.2, nz = (dx / l) * 3.2;
+        g.quad([A[0] + nx, o.up + 0.02, A[2] + nz], [B[0] + nx, o.up + 0.02, B[2] + nz],
+          [B[0] - nx, o.up + 0.02, B[2] - nz], [A[0] - nx, o.up + 0.02, A[2] - nz], RCOL.road);
+      }
+    }
+    for (const t of range.targets) {
+      const P = at(t.n, t.e), y = o.up;
+      if (t.kind === 'hatch') {
+        // a shed under the hatch: the roof is at the hatch's height
+        const hw = Math.max(3.5, t.r * 2.2), hz = Math.max(3.5, t.r * 2.6);
+        g.box(P[0] - hw, y, P[2] - hz, P[0] + hw, y + t.up, P[2] + hz, { top: RCOL.roof, side: RCOL.wall });
+      } else if (t.kind === 'window') {
+        /* A wall with a hole in it, built as the four pieces around the
+           opening — so the hole is real geometry and you can see daylight
+           through the thing you have to put a store through. */
+        const [w, h] = RNG.apertureOf(t, rgs.run ? rgs.run.tier : 0);
+        const W = 9, H = Math.max(7, t.up + h / 2 + 1.5), th = 0.4;
+        const y0 = y, yb = y + t.up - h / 2, yt = y + t.up + h / 2;
+        g.with(M4.mul(M4.trans(P[0], 0, P[2]), M4.rotY(-t.yawDeg * D2R)), () => {
+          g.box(-W / 2, y0, -th / 2, -w / 2, y + H, th / 2, RCOL.wall);          // left of the hole
+          g.box(w / 2, y0, -th / 2, W / 2, y + H, th / 2, RCOL.wall);            // right
+          g.box(-w / 2, y0, -th / 2, w / 2, yb, th / 2, RCOL.wall);              // under
+          g.box(-w / 2, yt, -th / 2, w / 2, y + H, th / 2, RCOL.wall);           // over
+        });
+      } else if (t.kind === 'trench') {
+        /* A pit: a lip of spoil round a hole, so the slot is visible from
+           the air and obviously something you have to come down into. */
+        const rr = t.r * 1.8, d = t.depth;
+        for (let i = 0; i < 20; i++) {
+          const a0 = (i / 20) * Math.PI * 2, a1 = ((i + 1) / 20) * Math.PI * 2;
+          const Q = (a, r2, yy) => [P[0] + r2 * Math.cos(a), yy, P[2] + r2 * Math.sin(a)];
+          g.quad(Q(a0, rr, y), Q(a1, rr, y), Q(a1, rr + 2.2, y + 0.8), Q(a0, rr + 2.2, y + 0.8), RCOL.dirt);
+          g.quad(Q(a0, rr, y), Q(a0, rr, y - d), Q(a1, rr, y - d), Q(a1, rr, y), scl(RCOL.dirt, 0.6));
+          g.quad(Q(a0, 0, y - d), Q(a1, 0, y - d), Q(a1, rr, y - d), Q(a0, rr, y - d), scl(RCOL.dirt, 0.45));
+        }
+      }
+    }
+    return { mesh: GLR.mesh(R, g) };
+  }
+  function truckMesh() {
+    const g = new Geo();
+    g.box(-1.2, 0.5, -3.2, 1.2, 2.4, 1.2, { top: [0.3, 0.42, 0.3], side: [0.26, 0.36, 0.26] }); // box body
+    g.box(-1.1, 0.5, 1.2, 1.1, 2.0, 3.0, { top: [0.2, 0.3, 0.2], side: [0.24, 0.32, 0.24] });   // cab
+    for (const [sx, sz] of [[-1, -2.3], [1, -2.3], [-1, 2.2], [1, 2.2]])
+      g.with(M4.mul(M4.trans(sx * 1.15, 0.5, sz), M4.rotZ(Math.PI / 2)), () => g.cyl(0, 0, 0, 0.5, 0.5, 0.28, 10, [0.09, 0.09, 0.1]));
+    return GLR.mesh(R, g);
+  }
+  /* A released store, drawn where it is. Small, dark and finned, because
+     watching it fall away from you is how you learn the release point. */
+  function storeMesh() {
+    const g = new Geo(), body = [0.17, 0.17, 0.19];
+    g.with(M4.rotX(-Math.PI / 2), () => g.cyl(0, -0.11, 0, 0.038, 0.038, 0.22, 8, body));
+    g.with(M4.rotX(-Math.PI / 2), () => g.cyl(0, 0.11, 0, 0.038, 0.012, 0.06, 8, body));
+    for (const a of [0, Math.PI / 2]) g.with(M4.rotY(a), () => g.box(-0.001, -0.11, -0.045, 0.001, -0.04, 0.045, [0.3, 0.3, 0.33]));
+    return GLR.mesh(R, g);
+  }
+  /* The impact reticle: a flat cross-ring that sits on the ground where the
+     store is going to land. */
+  function aimMesh() {
+    const g = new Geo(), col = [1, 1, 1];
+    ringFlat(g, 1.5, 0.12, 24, col);
+    for (const a of [0, Math.PI / 2]) g.with(M4.rotY(a), () => {
+      g.box(-2.6, 0, -0.1, -1.5, 0.02, 0.1, col);
+      g.box(1.5, 0, -0.1, 2.6, 0.02, 0.1, col);
+    });
+    return GLR.mesh(R, g);
+  }
+  function rangeBuildGeo() {
+    rangeFreeGeo();
+    if (!rgs.range) return;
+    const o = tutOrigin();
+    rgs.scene = rangeSceneMesh(rgs.range, o);
+    rgs.truck = truckMesh();
+    rgs.storeM = storeMesh();
+    rgs.aimM = aimMesh();
+    const tier = rgs.run ? rgs.run.tier : RNG.tierAt(S.rng.tier);
+    for (const t of RNG.liveTargets(rgs.range, tier)) {
+      const rr = RNG.radiusOf(t, tier);
+      rgs.marks.push({ id: t.id, kind: t.kind, mesh: targetMesh(t, rr), r: rr });
+    }
+  }
+
+  /* ---- a run ---- */
+  function rangeStart(tierIdx, mode) {
+    const range = rangeOf(S.rng.range);
+    if (!canCarry(S.aircraft)) { toast('The target range needs a multirotor — the stores hang under a quad.'); return; }
+    const tier = RNG.tierAt(tierIdx === undefined ? S.rng.tier : tierIdx);
+    const md = mode || S.rng.mode;
+    if (RNG.TIERS.indexOf(tier) > RNG.unlocked(S.rng.best, range.id)) { toast('Fly the tier below it to the unlock rate first.'); return; }
+    if (tutOn()) tutStop();
+    S.rng.tier = RNG.TIERS.indexOf(tier); S.rng.mode = md; S.rng.range = range.id; saveS();
+    // the tier picks the loadout, and the loadout is a different aircraft
+    const want = RNG.storeFor(tier, ACS[S.aircraft], md);
+    S.pay[S.aircraft] = PAY.norm(want, ACS[S.aircraft]);
+    saveS();
+    applyPayload(false);
+    rgs.range = range; rgs.result = null; rgs.air.length = 0;
+    rgs.run = RNG.start(range, S.rng.tier, md, { runFor: S.rng.runFor, rack: payNow().n || 1 });
+    rgs.stores = rgs.run.stores;
+    rgs.armedUp = true;
+    // the tier's wind, so the ladder means the same thing every time
+    S.windSpd = tier.wind; S.wxPreset = ''; saveS(); updateAtmos();
+    // put it at the perch, in the air, pointing at the range
+    S.start[S.aircraft] = 'air';
+    doReset();
+    st.p[0] = tutOrigin().n + range.perch.n;
+    st.p[1] = tutOrigin().e + range.perch.e;
+    st.p[2] = -(tutOrigin().up + range.perch.up);
+    rangeBuildGeo();
+    rgs.last = rangeSnap();
+    closeSheet();
+    show($('#rng'));
+    refreshRange();
+    rangeFlash(`${tier.name.toUpperCase()} · ${md === 'impact' ? 'IMPACT' : 'DROP'}`);
+  }
+  function rangeStop() {
+    rgs.run = null; rgs.result = null; rgs.air.length = 0;
+    rangeFreeGeo();
+    hide($('#rng'));
+    syncSheet(); buildSheet();
+  }
+  /* The end of a run: the card, the medal, and whether it opened the next
+     tier. Only the best run on each tier and mode is kept, and `passed` is
+     a latch — a later bad run cannot take the ladder away again. */
+  function rangeFinish() {
+    const run = rgs.run, card = RNG.card(run);
+    rgs.result = card;
+    const key = RNG.bestKey(run.rangeId, run.tier.id, run.mode);
+    const prev = S.rng.best[key];
+    const rec = {
+      score: Math.max(card.score, prev ? prev.score : 0),
+      hits: Math.max(card.hits, prev ? prev.hits : 0),
+      rate: Math.max(card.rate, prev ? prev.rate : 0),
+      medal: card.medal || (prev && prev.medal) || null,
+      passed: !!(card.unlocks || (prev && prev.passed)),
+    };
+    S.rng.best[key] = rec;
+    // the ladder is per tier, not per mode: either mode can open the next one
+    const other = S.rng.best[RNG.bestKey(run.rangeId, run.tier.id, run.mode === 'drop' ? 'impact' : 'drop')];
+    if (other && other.passed) rec.passed = true;
+    saveS();
+    rangeFlash(card.medal ? `${card.score} · ${card.medal.toUpperCase()}` : `${card.score}`);
+    refreshRange();
+  }
+
+  /* ---- the release ----
+     One store leaves the rack. The aircraft gets lighter in the same frame,
+     which is the whole point of the transient: the thrust has not changed
+     and the weight has, so it leaps and you have to catch it. */
+  function releaseStore() {
+    if (!rangeOn() || rgs.run.over) return;
+    if (rgs.run.mode !== 'drop') { rangeFlash('IMPACT MODE — FLY IT IN'); return; }
+    if (!AC.payload || rgs.stores <= 0) { rangeFlash('EMPTY'); return; }
+    if (st.held || st.crashed) return;
+    const loaded = AC;                      // the aircraft that still has it
+    if (!RNG.released(rgs.run)) return;
+    const store = PAY.release(st, loaded);
+    rgs.stores = rgs.run.stores;
+    const s0 = rangeSnap();
+    rgs.air.push({ st: store, from: { n: s0.n, e: s0.e, up: s0.up } });
+    // what is left on the rack is a different aircraft again
+    S.pay[S.aircraft] = PAY.norm(Object.assign({}, payNow(), { n: Math.max(1, rgs.stores) }), ACS[S.aircraft]);
+    if (rgs.stores <= 0) S.pay[S.aircraft] = { store: 'none' };
+    applyPayload(false);
+    refreshBar();
+  }
+  /* Rearming puts a store back on, in the air, which means building the
+     loaded aircraft again. */
+  function rearmStore(n) {
+    const want = RNG.storeFor(rgs.run.tier, ACS[S.aircraft], rgs.run.mode);
+    S.pay[S.aircraft] = PAY.norm(Object.assign({}, want, { n }), ACS[S.aircraft]);
+    applyPayload(false);
+    rgs.stores = n;
+  }
+
+  /* ---- the frame ---- */
+  function rangeTick(dt) {
+    if (!rgs.run) return;
+    if (rgs.flash.t > 0) rgs.flash.t -= dt;
+    const run = rgs.run;
+    if (rgs.result) return;
+    const snap = rangeSnap();
+    const prev = rgs.last || snap;
+
+    // the clock, and the rearm that keeps the attempts coming
+    for (const [kind, arg] of RNG.tick(run, snap, dt)) {
+      if (kind === 'rearm') { rearmStore(arg); rangeFlash(`REARMED${run.rack > 1 ? ` · ${arg}/${run.rack}` : ''}`); }
+      else if (kind === 'over') rangeFinish();
+    }
+    if (rgs.result) { rgs.last = snap; return; }
+
+    // stores in the air
+    for (let i = rgs.air.length - 1; i >= 0; i--) {
+      const a = rgs.air[i];
+      const before = { n: a.st.p[0] - tutOrigin().n, e: a.st.p[1] - tutOrigin().e, up: -a.st.p[2] - tutOrigin().up };
+      const landed = PAY.fly(a.st, env, dt) !== 'air';
+      const o = tutOrigin();
+      const at = { n: a.st.p[0] - o.n, e: a.st.p[1] - o.e, up: -a.st.p[2] - o.up };
+      if (landed) { showHit(RNG.hit(run, at, before)); rgs.air.splice(i, 1); continue; }
+      const got = RNG.flying(run, at, before);
+      if (got) { showHit(got); rgs.air.splice(i, 1); }
+    }
+
+    // impact mode: the aircraft is the munition
+    if (run.mode === 'impact' && armed && !st.held) {
+      const got = RNG.strike(run, snap, prev);
+      if (got) { showHit(got); rangeRespawn(); }
+      else if (st.crashed) { showHit(RNG.missed(run)); rangeRespawn(); }
+    }
+
+    // the reticle: where a store released now would land
+    rgs.aim = reticleOn() && carrying() ? PAY.predict(st, AC, env) : null;
+    rgs.last = snap;
+  }
+  function rangeRespawn() {
+    const o = tutOrigin(), p = rgs.range.perch;
+    st.crashed = false; st.crashMsg = '';
+    FL.reset(st, AC, { n: o.n + p.n, e: o.e + p.e, aglM: p.up, speedMs: 8, yawDeg: 0 }, st.bT, terrain);
+    rgs.last = rangeSnap();
+  }
+  function showHit(res) {
+    if (!res) return;
+    if (res.ok) rangeFlash(`${res.ring === 'bull' ? 'BULLSEYE' : res.ring === 'inner' ? 'INNER' : 'HIT'} · ${res.name} · +${res.pts}${res.lap ? ` · LAP ${res.lap.toFixed(1)}s` : ''}`);
+    else rangeFlash(`MISS${res.why ? ' — ' + res.why.toUpperCase() : res.metres != null ? ` BY ${U.dist(res.metres)}` : ''}`);
+    refreshRange();
+  }
+  /* Whether the impact reticle is drawn. The tier decides by default, which
+     is what makes "no reticle" a rung on the ladder rather than a setting
+     you forget you changed; 'on' and 'off' override it. */
+  const reticleOn = () => (S.rng.reticle === 'on' ? true : S.rng.reticle === 'off' ? false : !!(rgs.run && rgs.run.tier.reticle));
+
+  /* ---- the panel over the view ---- */
+  function refreshRange() {
+    const box = $('#rng');
+    if (!rgs.run) { hide(box); return; }
+    show(box);
+    const run = rgs.run, c = rgs.result;
+    const best = rngBest(run.rangeId, run.tier.id, run.mode);
+    $('#rngName').textContent = `${run.tier.name}`;
+    $('#rngMeta').textContent = c ? (c.medal ? c.medal.toUpperCase() : 'no medal') : `${Math.max(0, run.runFor - run.t).toFixed(0)}s left${best ? ` · best ${best.score}` : ''}`;
+    const body = $('#rngBody');
+    if (c) {
+      const lines = [
+        ['Attempts', `${c.shots}  (${c.perMin.toFixed(1)}/min)`],
+        ['Hits', `${c.hits}  (${Math.round(c.rate * 100)}%)`],
+        ['Bull / inner / hit', `${c.rings.bull} / ${c.rings.inner} / ${c.rings.hit}`],
+        ['Best streak', String(c.bestStreak)],
+        ['Score vs par', `${c.score} / ${c.par}`],
+      ];
+      if (c.bestLap != null) lines.push(['Best lap of the range', `${c.bestLap.toFixed(1)}s`]);
+      body.innerHTML = `<div class="tut-score"><b>${c.score}</b><span>${c.medal ? c.medal.toUpperCase() : 'no medal yet'}</span></div>`
+        + `<div class="tut-kv">${lines.map(([k, v]) => `<span>${k}</span><span>${v}</span>`).join('')}</div>`
+        + `<div class="help">${c.unlocks ? 'That opens the next tier.' : `${Math.round(RNG.UNLOCK_RATE * 100)}% over ${RNG.UNLOCK_SHOTS} attempts opens the next tier.`}</div>`;
+      $('#rngActs').innerHTML = '<button type="button" class="btn small primary" id="rngAgain">Fly it again</button>'
+        + (c.unlocks && run.tierIdx < RNG.TIERS.length - 1 ? '<button type="button" class="btn small" id="rngNext">Next tier</button>' : '')
+        + '<button type="button" class="btn small" id="rngQuit">Done</button>';
+    } else {
+      const rate = run.shots ? Math.round((run.hits / run.shots) * 100) : 0;
+      const lines = [
+        ['Score', String(run.score)],
+        ['Streak', `${run.streak}${run.streak > 1 ? ` (+${Math.round(RNG.STREAK_STEP * Math.min(run.streak, RNG.STREAK_CAP) * 100)}%)` : ''}`],
+        ['Laps of the range', String(run.laps.length)],
+      ];
+      body.innerHTML = `<div class="rng-count"><b>${run.hits}<span style="font-size:15px;color:var(--muted)">/${run.shots}</span></b><span>hits / attempts<br>${rate}% · ${(run.shots / Math.max(1 / 60, run.t / 60)).toFixed(1)} a minute</span></div>`
+        + `<div class="rng-bars">${lines.map(([k, v]) => `<span>${k}</span><span>${v}</span>`).join('')}</div>`
+        + (run.mode === 'drop'
+          ? `<div class="${rgs.stores > 0 ? 'rng-streak' : 'rng-dry'}">${rgs.stores > 0 ? `${rgs.stores}/${run.rack} on the rack — N releases` : `rearming… ${run.rearmLeft.toFixed(1)}s`}</div>`
+          : '<div class="rng-streak">Fly it into the target. It respawns at the perch.</div>')
+        + `<div class="help">${esc(run.tier.blurb)}</div>`;
+      $('#rngActs').innerHTML = '<button type="button" class="btn small" id="rngAgain">Restart</button><button type="button" class="btn small" id="rngQuit">Quit</button>';
+    }
+    const ag = $('#rngAgain'); if (ag) ag.addEventListener('click', () => rangeStart(rgs.run.tierIdx, rgs.run.mode));
+    const nx = $('#rngNext'); if (nx) nx.addEventListener('click', () => rangeStart(rgs.run.tierIdx + 1, rgs.run.mode));
+    const q = $('#rngQuit'); if (q) q.addEventListener('click', rangeStop);
+  }
+  /* ---- the settings panel ---- */
+  function rangeHtml() {
+    const range = rangeOf(S.rng.range);
+    if (!canCarry(S.aircraft)) {
+      return `<div class="help">The target range needs a multirotor: the stores hang under a quad, and the 7-inch, 10-inch and 13-inch frames are the ones with the lift for them. Pick one under <b>Aircraft</b> and come back.</div>`;
+    }
+    const top = RNG.unlocked(S.rng.best, range.id);
+    const rows = RNG.TIERS.map((tier, i) => {
+      const open = i <= top;
+      const b = rngBest(range.id, tier.id, S.rng.mode);
+      const live = RNG.liveTargets(range, tier).length;
+      const store = RNG.storeFor(tier, ACS[S.aircraft], S.rng.mode);
+      const sh = PAY.shapeOf(PAY.norm(store, ACS[S.aircraft]));
+      const load = store.store === 'none' ? 'clean' : `${store.n > 1 ? store.n + ' x ' : ''}${Math.round(sh.mass)} g`;
+      return `<div class="tut-step ${open ? (b && b.medal ? 'done' : 'live') : ''}">
+        <i></i><span><b>${esc(tier.name)}</b>
+        <div class="help" style="margin-top:2px">${esc(tier.blurb)}</div>
+        <div class="help" style="margin-top:2px">${live} targets at ${Math.round(tier.rMul * 100)}% size · ${load} · ${tier.reticle ? 'reticle on' : 'no reticle'} · wind ${U.wind(tier.wind)} · par ${tier.par}${b ? ` · <b>best ${b.score}${b.medal ? ' ' + b.medal : ''}</b> (${Math.round(b.rate * 100)}% of ${b.hits ? 'attempts' : 'none'})` : ''}</div>
+        ${open ? `<div class="setrow" style="margin-top:4px"><button type="button" class="btn small ${i === S.rng.tier ? 'primary' : ''}" data-fly="${i}">Fly tier ${i + 1}</button></div>`
+          : `<div class="help" style="margin-top:3px">Locked. Hit ${Math.round(RNG.UNLOCK_RATE * 100)}% of at least ${RNG.UNLOCK_SHOTS} attempts on tier ${i} to open it.</div>`}
+        </span></div>`;
+    }).join('');
+    return `<div class="help">${esc(range.blurb)}</div>
+      <div class="lab"><span>What hits the target</span></div>
+      <div class="seg" role="group" aria-label="Mode">
+        <button type="button" data-mode="drop" aria-pressed="${S.rng.mode === 'drop'}">Release a store</button>
+        <button type="button" data-mode="impact" aria-pressed="${S.rng.mode === 'impact'}">Fly it in</button></div>
+      <div class="help">${S.rng.mode === 'drop'
+        ? 'You carry stores and release them with <b>N</b> (or a controller button mapped to <i>Release store</i>). The store falls on its own mass and drag, through the wind, and is scored on how far from the middle it lands. The rack refills in the air on a timer — you never fly home to rearm.'
+        : 'The aircraft is the munition: fly it into the target and it scores where it arrived, then respawns at the perch about a second later. It carries one warhead the whole way in, so it is heavy, it will not stop and the pullout costs height.'}</div>
+      <div class="lab"><span>A run lasts</span></div>
+      <div class="seg" role="group" aria-label="Run length">
+        ${[60, 120, 180, 300].map((v) => `<button type="button" data-run="${v}" aria-pressed="${S.rng.runFor === v}">${v < 120 ? v + 's' : (v / 60) + ' min'}</button>`).join('')}</div>
+      <div class="lab"><span>Impact reticle</span></div>
+      <div class="seg" role="group" aria-label="Reticle">
+        ${[['auto', 'The tier decides'], ['on', 'Always'], ['off', 'Never']].map(([v, l]) => `<button type="button" data-ret="${v}" aria-pressed="${S.rng.reticle === v}">${l}</button>`).join('')}</div>
+      <div class="help">A ring on the ground where a store released now would land — <code>PAY.predict()</code> run forward through the same ballistics the store will fly. Tiers 1 and 2 give it to you and tier 3 takes it away, which is the point of them.</div>
+      <div class="tut-steps" style="max-height:none">${rows}</div>`;
+  }
+  function wireRangeBox(box) {
+    box.querySelectorAll('[data-fly]').forEach((b) => b.addEventListener('click', () => rangeStart(+b.dataset.fly, S.rng.mode)));
+    box.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => { S.rng.mode = b.dataset.mode; saveS(); buildSheet(); }));
+    box.querySelectorAll('[data-run]').forEach((b) => b.addEventListener('click', () => { S.rng.runFor = +b.dataset.run; saveS(); buildSheet(); }));
+    box.querySelectorAll('[data-ret]').forEach((b) => b.addEventListener('click', () => { S.rng.reticle = b.dataset.ret; saveS(); buildSheet(); }));
+  }
+
+  /* The loadout, with the bench numbers for clean and loaded side by side —
+     because the numbers are the reason to care, and seeing hover throttle go
+     from a third to over a half is the whole lesson of carrying something. */
+  function payHtml() {
+    const id = S.aircraft, base = ACS[id];
+    if (!canCarry(id)) return '<div class="help">Only a multirotor carries a store in this sim. The stores hang under the frame on a rack, which a plane does not have.</div>';
+    const pay = payOf(id), sh = PAY.shapeOf(pay);
+    const cmp = PAY.compare(base, pay);
+    const lift = PAY.maxLift(base);
+    const g = (v) => `${Math.round(v)} g`;
+    const opts = [['none', 'Clean']].concat(PAY.STORE_IDS.map((k) => [k, PAY.STORES[k].name]), [['custom', 'Custom']]);
+    const num = (a, b2, fmt, better) => {
+      const up = b2 > a;
+      const good = better === 'up' ? up : !up;
+      return `<span>${fmt(a)}</span><span style="color:${Math.abs(b2 - a) < 1e-9 ? 'var(--muted)' : good ? 'var(--good)' : '#ff9d6a'}">${fmt(b2)}</span>`;
+    };
+    const rows = pay.store === 'none' ? '' : `
+      <div class="rng-bars" style="grid-template-columns:1fr auto auto">
+        <span></span><span style="color:var(--muted);font-family:var(--f-mono)">clean</span><span style="color:var(--muted);font-family:var(--f-mono)">loaded</span>
+        <span>All-up weight</span>${num(cmp.clean.mass * 1000, cmp.loaded.mass * 1000, g, 'down')}
+        <span>Hover throttle</span>${num(cmp.clean.hoverThr * 100, cmp.loaded.hoverThr * 100, (v) => `${v.toFixed(0)}%`, 'down')}
+        <span>Thrust to weight</span>${num(cmp.clean.tw, cmp.loaded.tw, (v) => `${v.toFixed(2)}:1`, 'up')}
+        <span>Pitch authority</span>${num(cmp.clean.pitchAccel, cmp.loaded.pitchAccel, (v) => `${v.toFixed(0)} rad/s²`, 'up')}
+        <span>Stop a 15 m/s sink</span>${num(cmp.clean.stopTime, cmp.loaded.stopTime, (v) => (Number.isFinite(v) ? `${v.toFixed(2)} s` : 'never'), 'down')}
+        <span>CG moves</span><span style="color:var(--muted)">—</span><span>${cmp.loaded.cg[2] > 0.0005 ? `${(cmp.loaded.cg[2] * 1000).toFixed(0)} mm down` : '—'}${Math.abs(cmp.loaded.cg[0]) > 0.0005 ? `, ${(cmp.loaded.cg[0] * 1000).toFixed(0)} mm ${cmp.loaded.cg[0] > 0 ? 'fwd' : 'aft'}` : ''}</span>
+      </div>
+      <div class="help">The sticks will feel almost the same: the rate controller commands an angular <i>acceleration</i> and multiplies by the aircraft's own inertia, so a heavier quad gets a bigger moment demanded of it and rolls at the same rate. What changes is everything to do with energy — it sits high in the throttle, it will not stop, and the dive pullout costs real height. That is the trap, and it is why the numbers above are the ones shown.</div>`;
+    return `<div class="lab"><span>Store</span></div>
+      <div class="seg wrap" role="group" aria-label="Store">${opts.map(([k, l]) => `<button type="button" data-store="${k}" aria-pressed="${pay.store === k}">${esc(l)}</button>`).join('')}</div>
+      <div class="help">${pay.store === 'none' ? 'Nothing on the rack.' : esc(sh.blurb || 'A store of your own weight and size.')}${pay.store !== 'none' ? ` Most this frame should lift, leaving 1.7:1 to fly on: <b>${g(lift)}</b>.` : ''}</div>
+      ${pay.store === 'none' ? '' : `
+      <label for="payMass"><span>Each store weighs</span><output id="payMass-o">${g(pay.mass)}</output></label>
+      <input type="range" id="payMass" min="10" max="${Math.max(50, lift)}" step="10" value="${pay.mass}">
+      <label for="payN"><span>On the rack</span><output id="payN-o">${pay.n}</output></label>
+      <input type="range" id="payN" min="1" max="4" step="1" value="${pay.n}">
+      <label for="payX"><span>Mounted</span><output id="payX-o">${pay.x === 0 ? 'on the CG' : `${Math.abs(pay.x)} mm ${pay.x > 0 ? 'forward' : 'aft'}`}</output></label>
+      <input type="range" id="payX" min="-150" max="150" step="5" value="${pay.x}">
+      <label for="payZ"><span>Hanging</span><output id="payZ-o">${pay.z === 0 ? 'against the belly' : `${pay.z} mm lower`}</output></label>
+      <input type="range" id="payZ" min="0" max="250" step="5" value="${pay.z}">
+      <div class="help">Where it hangs matters as much as what it weighs. Below the CG its drag pitches the nose down as speed builds; forward or aft it moves the CG and the mixer holds a standing offset to stay level. Both come out of the physics — nothing here is a fudge factor.</div>`}
+      ${rows}`;
+  }
+  function wirePayBox(box) {
+    box.querySelectorAll('[data-store]').forEach((b) => b.addEventListener('click', () => {
+      const k = b.dataset.store;
+      if (k === 'none') setPay({ store: 'none', n: 0 });
+      else if (k === 'custom') setPay({ store: 'custom', mass: payOf(S.aircraft).mass || 500, n: 1 });
+      else setPay({ store: k, mass: PAY.STORES[k].mass, n: 1 });
+    }));
+    for (const [idSel, key] of [['#payMass', 'mass'], ['#payN', 'n'], ['#payX', 'x'], ['#payZ', 'z']]) {
+      const el = box.querySelector(idSel);
+      if (!el) continue;
+      el.addEventListener('input', () => {
+        const patch = {};
+        patch[key] = Number(el.value);
+        // moving the mass slider off a named store makes it a custom one
+        if (key === 'mass' && PAY.STORES[payOf(S.aircraft).store]) patch.store = 'custom';
+        setPay(patch);
+      });
+    }
+  }
+
+  // one line of the OSD, in every view
+  function rangeText() {
+    if (!rgs.run) return null;
+    const run = rgs.run;
+    if (rgs.result) return { head: `${rgs.result.score}${rgs.result.medal ? ' · ' + rgs.result.medal.toUpperCase() : ''}`, say: `${rgs.result.hits}/${rgs.result.shots} · ${rgs.result.perMin.toFixed(1)} a minute` };
+    const left = Math.max(0, run.runFor - run.t);
+    const rack = run.mode === 'drop' ? (rgs.stores > 0 ? ` · ${rgs.stores}` : ' · ···') : '';
+    return {
+      head: `${run.hits}/${run.shots}${run.streak > 1 ? ` x${run.streak}` : ''}${rack}`,
+      say: `${run.score} · ${left.toFixed(0)}s`,
+    };
+  }
+
   function frame(now) {
     requestAnimationFrame(frame);
     const raw = Math.max(0, (now - last) / 1000); last = now;
@@ -5404,6 +6005,7 @@ Tail sees prop wash and wing downwash ε = 2·CL/(π·AR)</span>
       checkObstacles();
       courseTick(dt);
       tutTick(dt);
+      rangeTick(dt);
       if (rec && rec.active) rec.push(course.clock, { p: st.p, q: st.q, thr: inp.thr });
       if (!timerOn && armed && inp.thr > 0.1) timerOn = true;
       if (timerOn && !st.crashed) flightTime += dt;
@@ -5443,6 +6045,7 @@ Tail sees prop wash and wing downwash ε = 2·CL/(π·AR)</span>
   }
 
   /* ---------------------------------------------------------------- boot */
+  applyPayload(false); // a loadout kept in the browser is already on the aircraft
   buildWorld(S.scenery);
   resize();
   doReset();
@@ -5456,6 +6059,10 @@ Tail sees prop wash and wing downwash ε = 2·CL/(π·AR)</span>
     terrainStats: () => ({ tris: drawnTris, chunks: drawnChunks, lods: chunks ? chunks.map((c) => c.lod) : [] }),
     agl, setView, setAircraft, acList: () => Object.keys(ACS), addFile: (t) => addAircraftFile(t, true),
     TUT, tut, tutStart, tutStop, courses: () => COURSES, tutSnap,
+    // the payload and the target range, so a browser test can fly a run
+    PAY, RNG, rgs, payNow, setPay, applyPayload,
+    rangeStart, rangeStop, releaseStore, rangeSnap, rangeText, refreshRange,
+    openSheet, closeSheet, buildSheet, togglePause,
     // the keyboard's stick positions, so a test can fly the real control path
     sticks: kb, useKeys: () => { src = 'keys'; },
     // the camera mount, and the panels a smoke test needs to open

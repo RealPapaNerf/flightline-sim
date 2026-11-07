@@ -46,7 +46,7 @@ function findChromium() {
 
 // tools/build.py stamps the source hash into index.html; a stale page would test old code
 function stale() {
-  const files = ['physics.js', 'aircraft.js', 'tutorial.js', 'prompts.js', 'nav.js', 'render.js', 'terrain.js', 'maps.js', 'ghost.js', 'net.js', 'app.js'];
+  const files = ['physics.js', 'aircraft.js', 'payload.js', 'range.js', 'tutorial.js', 'prompts.js', 'nav.js', 'render.js', 'terrain.js', 'maps.js', 'ghost.js', 'net.js', 'app.js'];
   const js = files.map((f) => fs.readFileSync(path.join(ROOT, 'src', f), 'utf8')).join('\n');
   const want = crypto.createHash('sha1').update(js).digest('hex').slice(0, 8);
   const head = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8').slice(0, 400);
