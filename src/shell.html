@@ -242,6 +242,9 @@ input[type="range"] { width: 100%; accent-color: var(--accent); margin: 0; heigh
 .axrow .src em { color: var(--accent); font-style: normal; }
 .axrow .ax-btns { display: flex; gap: 6px; }
 .rec-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+[data-rev][aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.revrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 13px; color: var(--muted); }
+.revrow .actions { justify-content: flex-start; margin: 0; gap: 6px; }
 #ctlRec[aria-pressed="true"] { background: var(--bad); border-color: var(--bad); color: #1a0705; }
 .last { position: sticky; top: 0; z-index: 2; display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--accent); border-radius: 8px; background: var(--panel-2); box-shadow: 0 8px 18px rgba(0, 0, 0, 0.35); }
 .last-row { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1.2fr); gap: 10px; align-items: center; font-size: 13px; }
@@ -401,6 +404,7 @@ input[type="range"] { width: 100%; accent-color: var(--accent); margin: 0; heigh
     <p id="wzText"></p>
     <div class="prog"><div id="wzBar"></div></div>
     <div class="mon" id="wzMon"></div>
+    <div class="revrow" id="wzRev" hidden><span>Reverse</span><div class="actions" id="wzRevBtns"></div></div>
     <div class="actions">
       <button class="btn" id="wzCancel">Cancel</button>
       <button class="btn" id="wzSkip" hidden>Skip</button>

@@ -1919,21 +1919,40 @@
   const chTitle = (ch) => ch.name || chLabel(ch);
 
   // flight axes, calibrated
-  function sticksFrom(axes) {
+  /* Reversing, by hand. Learn and the guided setup take each direction from which
+     way you pushed, so pushing the wrong way, or flying unmapped on the guess
+     below, leaves an axis backwards. P.rev[k] flips it afterwards. It sits apart
+     from the mapping so it works with no mapping at all, and whatever learns an
+     axis afresh clears it. A throttle whose device is missing still reads idle:
+     reversing must never turn "nothing there" into full power. */
+  const isRev = (P, k) => !!(P.rev && P.rev[k]);
+  function setRev(P, k, on) { P.rev = Object.assign({}, P.rev, { [k]: !!on }); }
+  const revButtons = (P) => AXES.map(([k, lab]) => `<button type="button" class="btn small" data-rev="${k}" aria-pressed="${isRev(P, k)}"${P === EMPTY ? ' disabled' : ''}>${lab}</button>`).join('');
+  function syncRev(box, P) { box.querySelectorAll('[data-rev]').forEach((b) => { b.setAttribute('aria-pressed', String(isRev(P, b.dataset.rev))); b.disabled = P === EMPTY; }); }
+  function flipRev(k) {
+    const P = prof();
+    if (P === EMPTY) return;
+    setRev(P, k, !isRev(P, k)); saveIN(); refreshCtlStatus();
+    toast(`${AXES.find(([x]) => x === k)[1]} ${isRev(P, k) ? 'reversed' : 'back to normal'}`);
+  }
+  function sticksFrom(axes, P) {
     const val = (ref) => { const p = ref && pads.get(ref.dev); return p ? p.axes[ref.i] : undefined; };
     const stick = (ref) => { const v0 = val(ref); if (v0 === undefined) return 0; let v = ((v0 - ref.c) * ref.s) / ref.k; if (Math.abs(v) < 0.01) v = 0; return clamp(v, -1, 1); };
+    const sg = (k) => (isRev(P, k) ? -1 : 1);
     const t = axes.thr, tv = val(t);
-    return { thr: tv === undefined ? 0 : clamp((tv - t.lo) / (t.hi - t.lo), 0, 1), a: stick(axes.a), e: stick(axes.e), r: stick(axes.r) };
+    const thr = tv === undefined ? 0 : clamp((tv - t.lo) / (t.hi - t.lo), 0, 1);
+    return { thr: tv !== undefined && isRev(P, 'thr') ? 1 - thr : thr, a: sg('a') * stick(axes.a), e: sg('e') * stick(axes.e), r: sg('r') * stick(axes.r) };
   }
   function readSticks() {
-    if (hasAxes()) return sticksFrom(prof().axes);
+    if (hasAxes()) return sticksFrom(prof().axes, prof());
     const first = profPads()[0] || [...pads][0];
     const p = first && first[1];
     if (!p || p.axes.length < 2) return null;
-    const ax = p.axes;
-    if (p.mapping === 'standard') return { thr: p.buttons[7] ? p.buttons[7].value : 0, a: ax[2] || 0, e: ax[3] || 0, r: ax[0] || 0 };
+    const ax = p.axes, P = prof();
+    const rv = (v) => { for (const k of ['a', 'e', 'r']) if (isRev(P, k)) v[k] = -v[k]; if (isRev(P, 'thr')) v.thr = 1 - v.thr; return v; };
+    if (p.mapping === 'standard') return rv({ thr: p.buttons[7] ? p.buttons[7].value : 0, a: ax[2] || 0, e: ax[3] || 0, r: ax[0] || 0 });
     // not mapped yet: guess AETR (typical transmitter channel order)
-    return { thr: clamp(((ax[2] || 0) + 1) / 2, 0, 1), a: ax[0] || 0, e: -(ax[1] || 0), r: ax[3] || 0 };
+    return rv({ thr: clamp(((ax[2] || 0) + 1) / 2, 0, 1), a: ax[0] || 0, e: -(ax[1] || 0), r: ax[3] || 0 });
   }
 
   /* ---------- actions ---------- */
@@ -2222,11 +2241,11 @@
     { id: 'reset', sw: true, action: 'reset', title: 'Reset button', text: 'Press the button (or flip the switch) you want for <b>reset</b>, or skip.', back: 'Let go.' },
     { id: 'view', sw: true, action: 'view-cycle', title: 'View button', text: 'Press a button for <b>changing view</b> (LOS → split → FPV), or skip.', back: 'Let go.' },
     { id: 'mode', sw: true, action: 'stab', title: 'Stabilised-mode switch', text: 'Press a button to <b>toggle stabilised mode</b>, or flip a switch whose flipped position should mean stabilised. Or skip.', back: 'Let go.' },
-    { id: 'done', title: 'Check and save', text: 'Move the sticks. The bars should follow: throttle up = right, roll right = right, pitch back = right, yaw right = right. Every other button can be named and given a job in <b>Controls &amp; buttons</b>.' },
+    { id: 'done', title: 'Check and save', text: 'Move the sticks. The bars should follow: throttle up = right, roll right = right, pitch back = right, yaw right = right. If one goes the wrong way, reverse it here. Every other button can be named and given a job in <b>Controls &amp; buttons</b>.' },
   ];
   function openWizard() {
     hide($('#welcome')); if (ctl.open) closeCtl(); if (sheetOpen()) closeSheet();
-    wiz.open = true; wiz.step = 0; wiz.draft = { axes: {}, assign: [] };
+    wiz.open = true; wiz.step = 0; wiz.draft = { axes: {}, assign: [], rev: {} };
     show($('#wizard')); renderWizStep(); syncPause();
   }
   function closeWizard() { wiz.open = false; hide($('#wizard')); syncPause(); }
@@ -2239,6 +2258,8 @@
     $('#wzNext').hidden = !(s.id === 'connect' || s.id === 'done');
     $('#wzNext').textContent = s.id === 'done' ? 'Save' : 'Start';
     wiz.phase = 'detect'; wiz.still = {}; wiz.rel = null;
+    $('#wzRev').hidden = s.id !== 'done';
+    if (s.id === 'done') $('#wzRevBtns').innerHTML = revButtons(wiz.draft);
     if (wiz.base) {
       const used = new Set(Object.values(wiz.draft.axes).map((r) => devKey(r.dev, r.i)));
       wiz.det = { base: wiz.base, skip: (dev, i) => used.has(devKey(dev, i)), cand: null, hold: 0, ext: 0 };
@@ -2251,6 +2272,7 @@
     const owner = used.length ? profileOf(used[0]) : null;
     if (owner) { setActive(owner.id); for (const d of used) if (!owner.devs.includes(d)) { const o = profileOf(d); if (o) o.devs = o.devs.filter((x) => x !== d); owner.devs.push(d); } }
     prof().axes = Object.assign({}, wiz.draft.axes);
+    prof().rev = Object.assign({}, wiz.draft.rev);
     for (const a of wiz.draft.assign) findOrMakeChannel(a.match).action = a.action;
     saveIN(); src = 'radio'; chPrev.clear();
     closeWizard(); toast('Controller saved'); refreshCtlStatus();
@@ -2273,7 +2295,7 @@
     const s = WSTEPS[wiz.step];
     const roleOf = (dev, i) => { for (const [k, lab] of AXES) { const r = wiz.draft.axes[k]; if (r && r.dev === dev && r.i === i) return lab.toUpperCase(); } return ''; };
     if (s.id === 'done') {
-      const v = sticksFrom(wiz.draft.axes);
+      const v = sticksFrom(wiz.draft.axes, wiz.draft);
       $('#wzMon').innerHTML = AXES.map(([k, lab]) => {
         const x = k === 'thr' ? v.thr : (v[k] + 1) / 2;
         return `<div class="row on"><b>${lab.toUpperCase()}</b><div class="bar ${k === 'thr' ? 'thr' : ''}"><span style="left:${k === 'thr' ? 0 : Math.min(50, x * 100)}%;width:${k === 'thr' ? x * 100 : Math.abs(x - 0.5) * 100}%"></span></div><span>${Math.round((k === 'thr' ? v.thr : v[k]) * 100)}%</span></div>`;
@@ -2316,6 +2338,10 @@
   $('#wzNext').addEventListener('click', () => { const s = WSTEPS[wiz.step]; if (s.id === 'done') saveWizard(); else if (s.id === 'connect') nextWiz(); });
   $('#wzSkip').addEventListener('click', () => nextWiz());
   $('#wzCancel').addEventListener('click', closeWizard);
+  $('#wzRevBtns').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-rev]');
+    if (b) { setRev(wiz.draft, b.dataset.rev, !isRev(wiz.draft, b.dataset.rev)); syncRev($('#wzRevBtns'), wiz.draft); }
+  });
 
   /* ---------------------------------------------------------------- controls & buttons panel */
   const ctl = { open: false, rec: false, learn: null, sel: null, rows: new Map(), axisRows: new Map(), prevBtn: new Map(), recent: [],
@@ -2375,7 +2401,7 @@
       from.devs = from.devs.filter((d) => d !== dev);
       to.channels.push(...from.channels.filter((c) => c.dev === dev));
       from.channels = from.channels.filter((c) => c.dev !== dev);
-      for (const [k] of AXES) if (from.axes[k] && from.axes[k].dev === dev) { to.axes[k] = from.axes[k]; delete from.axes[k]; }
+      for (const [k] of AXES) if (from.axes[k] && from.axes[k].dev === dev) { to.axes[k] = from.axes[k]; setRev(to, k, isRev(from, k)); delete from.axes[k]; setRev(from, k, false); }
       if (!from.devs.length) IN.profiles = IN.profiles.filter((p) => p !== from);
     }
     to.devs.push(dev);
@@ -2410,7 +2436,7 @@
       const d = devs[+b.dataset.forget];
       P.devs = P.devs.filter((x) => x !== d);
       P.channels = P.channels.filter((c) => c.dev !== d);
-      for (const [k] of AXES) if (P.axes[k] && P.axes[k].dev === d) delete P.axes[k];
+      for (const [k] of AXES) if (P.axes[k] && P.axes[k].dev === d) { delete P.axes[k]; setRev(P, k, false); }
       if (!P.devs.length) { IN.profiles = IN.profiles.filter((p) => p !== P); activePid = null; }
       saveIN(); padSig = null; scanPads(); renderCtl(); toast(`Forgot ${devName(d)}`);
     }));
@@ -2420,9 +2446,9 @@
     ctl.axisRows.clear();
     $('#ctlAxes').innerHTML = AXES.map(([k, lab]) => {
       const r = prof().axes[k];
-      const srcTxt = r ? `${esc(devName(r.dev))} · axis ${r.i}${(k === 'thr' ? r.hi < r.lo : r.s < 0) ? ' · reversed' : ''}` : 'Not set';
+      const srcTxt = r ? `${esc(devName(r.dev))} · axis ${r.i}` : 'Not set';
       const learning = ctl.learn && ctl.learn.key === k;
-      return `<div class="axrow" data-k="${k}"><b>${lab}</b><span class="src">${learning ? `<em>${LEARN_TEXT[k][ctl.learn.phase === 'still' ? 0 : 1]}</em>` : srcTxt}</span><div class="bar ${k === 'thr' ? 'thr' : ''}"><span></span></div><span class="ax-btns"><button class="btn small" data-learn="${k}">${learning ? 'Cancel' : 'Learn'}</button><button class="btn small" data-clear="${k}"${r ? '' : ' disabled'}>Clear</button></span></div>`;
+      return `<div class="axrow" data-k="${k}"><b>${lab}</b><span class="src">${learning ? `<em>${LEARN_TEXT[k][ctl.learn.phase === 'still' ? 0 : 1]}</em>` : srcTxt}</span><div class="bar ${k === 'thr' ? 'thr' : ''}"><span></span></div><span class="ax-btns"><button class="btn small" data-learn="${k}">${learning ? 'Cancel' : 'Learn'}</button><button class="btn small" data-rev="${k}" aria-pressed="${isRev(P, k)}" aria-label="Reverse ${lab.toLowerCase()}"${P === EMPTY ? ' disabled' : ''}>Reverse</button><button class="btn small" data-clear="${k}"${r ? '' : ' disabled'}>Clear</button></span></div>`;
     }).join('');
     $('#ctlAxes').querySelectorAll('.axrow').forEach((row) => ctl.axisRows.set(row.dataset.k, row.querySelector('.bar span')));
     $('#ctlAxes').querySelectorAll('[data-learn]').forEach((b) => b.addEventListener('click', () => {
@@ -2430,7 +2456,8 @@
       ctl.learn = ctl.learn && ctl.learn.key === k ? null : { key: k, phase: 'still', still: {} };
       ctl.rec = false; renderCtl();
     }));
-    $('#ctlAxes').querySelectorAll('[data-clear]').forEach((b) => b.addEventListener('click', () => { delete prof().axes[b.dataset.clear]; saveIN(); renderCtl(); }));
+    $('#ctlAxes').querySelectorAll('[data-clear]').forEach((b) => b.addEventListener('click', () => { delete prof().axes[b.dataset.clear]; setRev(prof(), b.dataset.clear, false); saveIN(); renderCtl(); }));
+    $('#ctlAxes').querySelectorAll('[data-rev]').forEach((b) => b.addEventListener('click', () => { flipRev(b.dataset.rev); syncRev($('#ctlAxes'), prof()); }));
     // record toggle
     const rb = $('#ctlRec');
     rb.setAttribute('aria-pressed', String(ctl.rec));
@@ -2616,7 +2643,7 @@
     for (const [k, el] of ctl.axisRows) {
       const r = prof().axes[k];
       if (!r || !pads.has(r.dev)) { el.style.width = '0'; continue; }
-      const v = sticksFrom({ [k]: r, thr: k === 'thr' ? r : null })[k === 'thr' ? 'thr' : k];
+      const v = sticksFrom({ [k]: r, thr: k === 'thr' ? r : null }, prof())[k === 'thr' ? 'thr' : k];
       if (k === 'thr') { el.style.left = '0'; el.style.width = `${v * 100}%`; }
       else { const x = (v + 1) / 2; el.style.left = `${Math.min(50, x * 100)}%`; el.style.width = `${Math.abs(x - 0.5) * 100}%`; }
     }
@@ -2629,7 +2656,7 @@
         if (r.done) { L.phase = 'move'; L.det = { base: r.snap, cand: null, hold: 0, ext: 0, skip: (dev, i) => AXES.some(([k]) => k !== L.key && prof().axes[k] && prof().axes[k].dev === dev && prof().axes[k].i === i) }; renderCtl(); }
       } else {
         const hit = detectAxis(L.det, dt, 0.45);
-        if (hit.done) { prof().axes[L.key] = axisRef(L.key, hit); saveIN(); ctl.learn = null; renderCtl(); toast(`${AXES.find(([k]) => k === L.key)[1]} set to ${devName(hit.dev)} axis ${hit.i}`); }
+        if (hit.done) { prof().axes[L.key] = axisRef(L.key, hit); setRev(prof(), L.key, false); saveIN(); ctl.learn = null; renderCtl(); toast(`${AXES.find(([k]) => k === L.key)[1]} set to ${devName(hit.dev)} axis ${hit.i}`); }
       }
     }
     // recording buttons and hats
@@ -2683,6 +2710,8 @@
       : !pads.size ? 'No controller detected. Plug in by USB (a radio needs Joystick (HID) mode), then move a stick.'
       : `${[...pads.keys()].map(devName).join(' + ')} · ${hasAxes() ? 'sticks mapped' : 'sticks not mapped yet'} · ${named} named, ${acting} with actions`;
     if (n) n.textContent = txt;
+    const rb = $('#rbRev');
+    if (rb) syncRev(rb, prof());
     if (w) w.textContent = pads.size ? txt : 'Plug in by USB, then move a stick. A transmitter needs Joystick (HID) mode; a HOTAS or gamepad just works.';
     if (dot) dot.classList.toggle('ok', pads.size > 0 && hasAxes());
   }
@@ -3242,8 +3271,9 @@
           box.id = 'mapBox';
           buildMapPanel(box);
         } else if (it.type === 'radio') {
-          box.innerHTML = `<div class="radio-box"><div class="name" id="rbName"></div><div class="actions" style="justify-content:flex-start"><button class="btn small" id="rbCtl">Controls &amp; buttons</button><button class="btn small" id="rbSetup">Guided setup</button></div><div class="help">One profile per controller (your HOTAS, your radio…), picked automatically when you plug it in. Each keeps its own stick mapping, button names and actions, rates and expo.</div></div>`;
+          box.innerHTML = `<div class="radio-box"><div class="name" id="rbName"></div><div class="actions" style="justify-content:flex-start"><button class="btn small" id="rbCtl">Controls &amp; buttons</button><button class="btn small" id="rbSetup">Guided setup</button></div><div class="revrow"><span>Reverse</span><div class="actions" id="rbRev">${revButtons(prof())}</div></div><div class="help">If a stick works backwards, press its button above; press again to put it back. One profile per controller (your HOTAS, your radio…), picked automatically when you plug it in. Each keeps its own stick mapping, button names and actions, rates and expo.</div></div>`;
           box.querySelector('#rbCtl').addEventListener('click', () => { closeSheet(); openCtl(); });
+          box.querySelectorAll('[data-rev]').forEach((b) => b.addEventListener('click', () => flipRev(b.dataset.rev)));
           box.querySelector('#rbSetup').addEventListener('click', () => { closeSheet(); openWizard(); });
         } else if (it.type === 'rates' && ROTARY(AC)) {
           const RT = S.fc[AC.id];
@@ -6054,7 +6084,7 @@ Tail sees prop wash and wing downwash ε = 2·CL/(π·AR)</span>
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { gl.bindTexture(gl.TEXTURE_2D, runwayTex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, runwayTexture()); gl.generateMipmap(gl.TEXTURE_2D); });
   if (S.net.relay !== 'off' && S.net.room) raceJoin(); // you were in a room when you closed the page
   requestAnimationFrame((t) => { last = t; frame(t); });
-  window.__flightline = { st, S, env, nav: () => nav, setAp: (m) => setAp(m), AC: () => AC, doReset, FL, IN: () => IN, prof, ctl, world: () => world, course, ghost, avatars, laps: LAPS, rec: () => rec, race, raceJoin, raceReady, NET, myId,
+  window.__flightline = { st, S, env, nav: () => nav, setAp: (m) => setAp(m), AC: () => AC, doReset, FL, IN: () => IN, prof, ctl, inp, wiz, openWizard, renderWizStep, world: () => world, course, ghost, avatars, laps: LAPS, rec: () => rec, race, raceJoin, raceReady, NET, myId,
     terrain: () => terrain, mapInfo: () => mapInfo, openMap, closeMap, TERRAIN, MAPS,
     terrainStats: () => ({ tris: drawnTris, chunks: drawnChunks, lods: chunks ? chunks.map((c) => c.lod) : [] }),
     agl, setView, setAircraft, acList: () => Object.keys(ACS), addFile: (t) => addAircraftFile(t, true),

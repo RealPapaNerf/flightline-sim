@@ -100,6 +100,35 @@ const raf = (n) => new Promise((r) => { let i = 0; const go = () => (++i >= n ? 
     P.axes[k] = k === 'thr' ? { dev: P.devs[0], i, lo: -1, hi: 1 } : { dev: P.devs[0], i, c: 0, s: 1, k: 1 };
   await raf(5);
 
+  // ---- reversing a stick, from Settings and from the panel ----
+  AX[1] = 0.5; await raf(4);
+  say(Math.abs(F.inp.e - 0.5) < 0.01, 'the pitch stick reads as mapped', String(F.inp.e));
+  F.openSheet('controller'); await raf(3);
+  document.querySelector('#rbRev [data-rev="e"]').click(); await raf(4);
+  say(Math.abs(F.inp.e + 0.5) < 0.01 && F.inp.a === 0, 'Reverse in Settings flips pitch', String(F.inp.e));
+  say(document.querySelector('#rbRev [data-rev="e"]').getAttribute('aria-pressed') === 'true', 'and its button shows it');
+  say(JSON.parse(localStorage.getItem('flightline.inputs.v3')).profiles.find((p) => p.id === P.id).rev.e === true, 'and it is saved with the profile');
+  F.closeSheet();
+  const map0 = P.axes; P.axes = {}; await raf(4);
+  say(Math.abs(F.inp.e - 0.5) < 0.01, 'it flips the unmapped guess too', String(F.inp.e));
+  P.axes = map0;
+  F.openCtl(); await raf(3);
+  document.querySelector('#ctlAxes [data-rev="e"]').click(); await raf(3);
+  say(!P.rev.e && Math.abs(F.inp.e - 0.5) < 0.01, 'the panel button puts it back', String(F.inp.e));
+  document.querySelector('#ctlAxes [data-rev="thr"]').click(); AX[2] = -1; await raf(3);
+  say(F.inp.thr === 1, 'a reversed throttle is full at the bottom', String(F.inp.thr));
+  P.axes.thr.dev = 'gone'; await raf(3);
+  say(F.inp.thr === 0, 'but idle, not full, when its device is missing', String(F.inp.thr));
+  P.axes.thr.dev = P.devs[0]; document.querySelector('#ctlAxes [data-rev="thr"]').click();
+  F.closeCtl(); AX[1] = 0; AX[2] = 0; await raf(4);
+
+  // the last step of the guided setup can reverse one before saving
+  F.openWizard(); F.wiz.draft.axes = Object.assign({}, P.axes); F.wiz.step = 9; F.renderWizStep(); await raf(3);
+  document.querySelector('#wzRevBtns [data-rev="e"]').click(); await raf(3);
+  document.getElementById('wzNext').click(); AX[1] = 0.5; await raf(4);
+  say(P.rev.e === true && Math.abs(F.inp.e + 0.5) < 0.01, 'the guided setup can reverse one before saving', String(F.inp.e));
+  P.rev = {}; AX[1] = 0; await raf(4);
+
   // ---- switches, with no panel open: the thing that used to need Record ----
   const atAxis = (i) => P.channels.filter((c) => c.kind === 'axisVal' && c.i === i);
   AX[4] = 1; await raf(8);

@@ -462,7 +462,8 @@ mode, a HOTAS, or a gamepad.
   its own stick mapping, button names and actions, rates and expo. A HOTAS with separate
   stick and throttle USB devices can share one profile.
 - **Sticks:** Settings → Controller → **Guided setup**, or **Learn** per axis in
-  Controls & buttons. On a radio, choose **USB Joystick (HID)** when you plug it in.
+  Controls & buttons. If a stick works backwards, press its **Reverse** button in
+  Settings → Controller. On a radio, choose **USB Joystick (HID)** when you plug it in.
 - **Buttons:** every button and hat gets a channel. Press **Record buttons**, press
   things one at a time, name them, and give each an action:
   - reset, pause, views
